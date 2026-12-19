@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:get/get.dart';
 
 import '../../models/model.dart';
@@ -505,6 +506,9 @@ class InputModel {
   /// Check if the connected server supports relative mouse mode.
   bool get isRelativeMouseModeSupported => _relativeMouse.isSupported;
 
+  bool _keyboardGrabEnabled = true;
+  bool _swallowNextKeyGUp = false;
+
   InputModel(this.parent) {
     initSideButtonChannel();
     sessionId = parent.target!.sessionId;
@@ -844,6 +848,32 @@ class InputModel {
   }
 
   KeyEventResult handleKeyEvent(KeyEvent e) {
+    if (isLinux && !isWeb) {
+      if (_swallowNextKeyGUp &&
+          e is KeyUpEvent &&
+          e.physicalKey == PhysicalKeyboardKey.keyG) {
+        _swallowNextKeyGUp = false;
+        return KeyEventResult.handled;
+      }
+      if (e is KeyDownEvent &&
+          e.physicalKey == PhysicalKeyboardKey.keyG &&
+          HardwareKeyboard.instance.physicalKeysPressed
+              .contains(PhysicalKeyboardKey.shiftRight)) {
+        _keyboardGrabEnabled = !_keyboardGrabEnabled;
+        _swallowNextKeyGUp = true;
+        RdPlatformChannel.instance.setKeyboardGrab(_keyboardGrabEnabled);
+        if (shift) {
+          shift = false;
+          toReleaseKeys.lastRShiftKeyEvent = null;
+          newKeyboardMode(
+              '', PhysicalKeyboardKey.shiftRight.usbHidUsage & 0xFFFF, false, false);
+        }
+        showToast(_keyboardGrabEnabled
+            ? 'Keyboard grab: ON'
+            : 'Keyboard grab: OFF');
+        return KeyEventResult.handled;
+      }
+    }
     if (_localFlutterShortcuts.tryDispatch(e)) return KeyEventResult.handled;
     if (isViewOnly) {
       if (isWeb && !isInputSourceFlutter) return KeyEventResult.ignored;

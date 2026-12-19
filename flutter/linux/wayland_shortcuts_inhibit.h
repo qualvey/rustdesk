@@ -17,6 +17,11 @@
 // @param view The FlView of the sub-window
 void wayland_shortcuts_inhibit_init_for_subwindow(void* view);
 
+// Enable or disable keyboard shortcuts inhibit for a window at runtime.
+// When disabled, any active inhibitor is destroyed and focus-in will not
+// re-create it until enabled again.
+void wayland_shortcuts_inhibit_set_enabled(GtkWindow* window, gboolean enabled);
+
 #endif  // defined(GDK_WINDOWING_WAYLAND) && defined(HAS_KEYBOARD_SHORTCUTS_INHIBIT)
 
 #endif  // WAYLAND_SHORTCUTS_INHIBIT_H_

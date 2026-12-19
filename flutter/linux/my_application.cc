@@ -102,7 +102,19 @@ static void on_subwindow_created(FlPluginRegistry* registry) {
   FlView* view = FL_VIEW(registry);
   GtkWidget* toplevel = gtk_widget_get_toplevel(GTK_WIDGET(view));
   if (toplevel != NULL && GTK_IS_WINDOW(toplevel)) {
-    FlMethodChannel* channel = side_buttons_create_channel(fl_view_get_engine(view));
+    FlEngine* engine = fl_view_get_engine(view);
+    if (g_object_get_data(G_OBJECT(toplevel), "host-channel") == NULL) {
+      g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+      FlMethodChannel* host_channel = fl_method_channel_new(
+          fl_engine_get_binary_messenger(engine),
+          "org.rustdesk.rustdesk/host",
+          FL_METHOD_CODEC(codec));
+      fl_method_channel_set_method_call_handler(
+          host_channel, host_channel_call_handler, toplevel, nullptr);
+      g_object_set_data_full(G_OBJECT(toplevel), "host-channel",
+                             host_channel, side_buttons_channel_destroy);
+    }
+    FlMethodChannel* channel = side_buttons_create_channel(engine);
     if (channel == NULL) return;
     side_buttons_init_for_window(GTK_WINDOW(toplevel), channel);
     g_object_unref(channel);  // window now owns a ref via g_object_set_data_full
@@ -193,7 +205,7 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
     self->host_channel,
     host_channel_call_handler,
-    self,
+    window,
     nullptr);
 
   // Forward side mouse button events (back/forward) to Dart on the main window.
@@ -297,6 +309,27 @@ void host_channel_call_handler(FlMethodChannel* channel, FlMethodCall* method_ca
       g_error_free(error);
     }
 
+    fl_value_unref(result_value);
+  } else if (strcmp(fl_method_call_get_name(method_call), "setKeyboardGrab") == 0) {
+    bool enabled = true;
+    FlValue* args = fl_method_call_get_args(method_call);
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* enabled_val = fl_value_lookup_string(args, "enabled");
+      if (enabled_val != nullptr && fl_value_get_type(enabled_val) == FL_VALUE_TYPE_BOOL) {
+        enabled = fl_value_get_bool(enabled_val);
+      }
+    }
+#if defined(GDK_WINDOWING_WAYLAND) && defined(HAS_KEYBOARD_SHORTCUTS_INHIBIT)
+    if (user_data != nullptr && GTK_IS_WINDOW(user_data)) {
+      wayland_shortcuts_inhibit_set_enabled(GTK_WINDOW(user_data), enabled ? TRUE : FALSE);
+    }
+#endif
+    FlValue* result_value = fl_value_new_bool(true);
+    GError* error = nullptr;
+    if (!fl_method_call_respond_success(method_call, result_value, &error)) {
+      g_warning("Failed to send Flutter Platform Channel response: %s", error->message);
+      g_error_free(error);
+    }
     fl_value_unref(result_value);
   }
 }

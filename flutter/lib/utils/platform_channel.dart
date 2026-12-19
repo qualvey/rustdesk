@@ -42,4 +42,13 @@ class RdPlatformChannel {
     assert(isMacOS);
     return _hostMethodChannel.invokeMethod("terminate");
   }
+
+  /// Enable or disable Linux Wayland keyboard shortcuts inhibitor.
+  Future<void> setKeyboardGrab(bool enabled) async {
+    if (!isLinux) return;
+    try {
+      await _hostMethodChannel
+          .invokeMethod("setKeyboardGrab", {"enabled": enabled});
+    } catch (_) {}
+  }
 }

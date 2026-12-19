@@ -170,9 +170,20 @@ static void uninhibit_keyboard_shortcuts(GtkWindow* window) {
   g_object_set_data(G_OBJECT(window), "shortcuts-inhibit-data", NULL);
 }
 
+// Key for marking window as having focus handlers connected
+static const char* const kFocusHandlersConnectedKey = "shortcuts-inhibit-focus-handlers-connected";
+// Key for marking window as having a pending realize handler
+static const char* const kRealizeHandlerConnectedKey = "shortcuts-inhibit-realize-handler-connected";
+// Key for runtime enable/disable toggle (value 1 = disabled, NULL/0 = enabled)
+static const char* const kInhibitDisabledKey = "shortcuts-inhibit-disabled";
+
+static gboolean is_inhibit_enabled(GtkWindow* window) {
+  return g_object_get_data(G_OBJECT(window), kInhibitDisabledKey) == NULL;
+}
+
 // Focus event handlers for dynamic inhibitor management
 static gboolean on_window_focus_in(GtkWidget* widget, GdkEventFocus* /*event*/, gpointer /*user_data*/) {
-  if (GTK_IS_WINDOW(widget)) {
+  if (GTK_IS_WINDOW(widget) && is_inhibit_enabled(GTK_WINDOW(widget))) {
     inhibit_keyboard_shortcuts(GTK_WINDOW(widget));
   }
   return FALSE;  // Continue event propagation
@@ -184,11 +195,6 @@ static gboolean on_window_focus_out(GtkWidget* widget, GdkEventFocus* /*event*/,
   }
   return FALSE;  // Continue event propagation
 }
-
-// Key for marking window as having focus handlers connected
-static const char* const kFocusHandlersConnectedKey = "shortcuts-inhibit-focus-handlers-connected";
-// Key for marking window as having a pending realize handler
-static const char* const kRealizeHandlerConnectedKey = "shortcuts-inhibit-realize-handler-connected";
 
 // Callback when window is realized (mapped to screen)
 // Sets up focus-based inhibitor management
@@ -209,9 +215,24 @@ static void on_window_realize(GtkWidget* widget, gpointer /*user_data*/) {
     g_object_set_data(G_OBJECT(widget), kFocusHandlersConnectedKey, GINT_TO_POINTER(1));
 
     // If window already has focus, create inhibitor now
-    if (gtk_window_has_toplevel_focus(GTK_WINDOW(widget))) {
+    if (gtk_window_has_toplevel_focus(GTK_WINDOW(widget)) && is_inhibit_enabled(GTK_WINDOW(widget))) {
       inhibit_keyboard_shortcuts(GTK_WINDOW(widget));
     }
+  }
+}
+
+void wayland_shortcuts_inhibit_set_enabled(GtkWindow* window, gboolean enabled) {
+  if (window == NULL || !GTK_IS_WINDOW(window)) {
+    return;
+  }
+  g_object_set_data(G_OBJECT(window), kInhibitDisabledKey,
+                    enabled ? NULL : GINT_TO_POINTER(1));
+  if (enabled) {
+    if (gtk_window_has_toplevel_focus(window)) {
+      inhibit_keyboard_shortcuts(window);
+    }
+  } else {
+    uninhibit_keyboard_shortcuts(window);
   }
 }
 
