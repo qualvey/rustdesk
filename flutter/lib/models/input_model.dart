@@ -508,6 +508,22 @@ class InputModel {
 
   bool _keyboardGrabEnabled = true;
   bool _swallowNextKeyGUp = false;
+  bool _rightShiftDown = false;
+
+  void _toggleKeyboardGrab() {
+    _keyboardGrabEnabled = !_keyboardGrabEnabled;
+    _swallowNextKeyGUp = true;
+    RdPlatformChannel.instance.setKeyboardGrab(_keyboardGrabEnabled);
+    if (shift) {
+      shift = false;
+      toReleaseKeys.lastRShiftKeyEvent = null;
+      toReleaseRawKeys.lastRShiftKeyEvent = null;
+      newKeyboardMode(
+          '', PhysicalKeyboardKey.shiftRight.usbHidUsage & 0xFFFF, false, false);
+    }
+    showToast(
+        _keyboardGrabEnabled ? 'Keyboard grab: ON' : 'Keyboard grab: OFF');
+  }
 
   InputModel(this.parent) {
     initSideButtonChannel();
@@ -752,6 +768,26 @@ class InputModel {
   }
 
   KeyEventResult handleRawKeyEvent(RawKeyEvent e) {
+    if (isLinux && !isWeb) {
+      if (e.physicalKey == PhysicalKeyboardKey.shiftRight) {
+        _rightShiftDown = e is RawKeyDownEvent;
+      }
+      if (_swallowNextKeyGUp &&
+          e is RawKeyUpEvent &&
+          e.physicalKey == PhysicalKeyboardKey.keyG) {
+        _swallowNextKeyGUp = false;
+        return KeyEventResult.handled;
+      }
+      if (e is RawKeyDownEvent &&
+          !e.repeat &&
+          e.physicalKey == PhysicalKeyboardKey.keyG &&
+          (_rightShiftDown ||
+              RawKeyboard.instance.physicalKeysPressed
+                  .contains(PhysicalKeyboardKey.shiftRight))) {
+        _toggleKeyboardGrab();
+        return KeyEventResult.handled;
+      }
+    }
     if (_localFlutterShortcuts.tryDispatchRaw(e)) return KeyEventResult.handled;
     if (isViewOnly) {
       if (isWeb && !isInputSourceFlutter) return KeyEventResult.ignored;
@@ -859,18 +895,7 @@ class InputModel {
           e.physicalKey == PhysicalKeyboardKey.keyG &&
           HardwareKeyboard.instance.physicalKeysPressed
               .contains(PhysicalKeyboardKey.shiftRight)) {
-        _keyboardGrabEnabled = !_keyboardGrabEnabled;
-        _swallowNextKeyGUp = true;
-        RdPlatformChannel.instance.setKeyboardGrab(_keyboardGrabEnabled);
-        if (shift) {
-          shift = false;
-          toReleaseKeys.lastRShiftKeyEvent = null;
-          newKeyboardMode(
-              '', PhysicalKeyboardKey.shiftRight.usbHidUsage & 0xFFFF, false, false);
-        }
-        showToast(_keyboardGrabEnabled
-            ? 'Keyboard grab: ON'
-            : 'Keyboard grab: OFF');
+        _toggleKeyboardGrab();
         return KeyEventResult.handled;
       }
     }
